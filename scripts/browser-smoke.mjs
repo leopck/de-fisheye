@@ -197,6 +197,7 @@ try {
       return hash;
     };
     const strength = document.querySelector('#strength-range');
+    const slim = document.querySelector('#slim-range');
     const fov = document.querySelector('#fov-range');
     const initialHash = canvasHash();
     strength.value = '0';
@@ -207,6 +208,16 @@ try {
     strength.value = '100';
     strength.dispatchEvent(new Event('input', { bubbles: true }));
     strength.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    const preSlimHash = canvasHash();
+    slim.value = '75';
+    slim.dispatchEvent(new Event('input', { bubbles: true }));
+    slim.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    const slimmedHash = canvasHash();
+    slim.value = '0';
+    slim.dispatchEvent(new Event('input', { bubbles: true }));
+    slim.dispatchEvent(new Event('change', { bubbles: true }));
     fov.value = '72';
     fov.dispatchEvent(new Event('input', { bubbles: true }));
     fov.dispatchEvent(new Event('change', { bubbles: true }));
@@ -217,8 +228,11 @@ try {
     return {
       initialHash,
       zeroStrengthHash,
+      preSlimHash,
+      slimmedHash,
       changedFovHash,
       strengthOutput: document.querySelector('#strength-output').value,
+      slimOutput: document.querySelector('#slim-output').value,
       fovOutput: document.querySelector('#fov-output').value,
     };
   })()`);
@@ -308,13 +322,57 @@ try {
         source: document.querySelector('#source-chip').textContent,
         faces: document.querySelector('#face-chip').textContent,
         detector: document.querySelector('#detector-status').textContent,
+        detectorDetail: document.querySelector('#detector-detail').textContent,
         mesh: document.querySelector('#mesh-status').textContent
       })`);
       return status.source === 'Local photo' &&
         Number.parseInt(status.faces, 10) > 0 &&
+        status.detectorDetail.includes('478 points') &&
         status.detector !== 'Scanning local photo' &&
         status.mesh === 'Mesh validated' && status;
     }, { timeoutMs: 30000, intervalMs: 150 });
+  }
+
+  let faceSlimResponse = null;
+  if (faceFixturePath) {
+    faceSlimResponse = await evaluate(`(async () => {
+      const settle = () => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      );
+      const canvasHash = () => {
+        const canvas = document.querySelector('#output-canvas');
+        const gl = canvas.getContext('webgl2');
+        const pixels = new Uint8Array(canvas.width * canvas.height * 4);
+        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        let hash = 2166136261;
+        for (let index = 0; index < pixels.length; index += 97) {
+          hash = Math.imul(hash ^ pixels[index], 16777619) >>> 0;
+        }
+        return hash;
+      };
+      const slider = document.querySelector('#slim-range');
+      const before = canvasHash();
+      slider.value = '70';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+      const after = canvasHash();
+      const detail = document.querySelector('#mesh-detail').textContent;
+      const output = document.querySelector('#slim-output').value;
+      return { before, after, detail, output };
+    })()`);
+    const slimScreenshot = await client.send("Page.captureScreenshot", {
+      format: "png",
+      captureBeyondViewport: false,
+    });
+    await writeFile(
+      "/private/tmp/defish-face-slim-cdp.png",
+      Buffer.from(slimScreenshot.data, "base64"),
+    );
+    await evaluate(`(async () => {
+      document.querySelector('#reset-button').click();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    })()`);
   }
 
   const cacheEntries = await evaluate(`(async () => {
@@ -386,6 +444,7 @@ try {
     "/assets/app.js",
     "/assets/style.css",
     "/models/blaze_face_short_range.tflite",
+    "/models/face_landmarker.task",
     "/wasm/vision_wasm_internal.wasm",
     "/wasm/vision_wasm_nosimd_internal.wasm",
   ];
@@ -398,6 +457,12 @@ try {
   }
   if (controlResponse.zeroStrengthHash === controlResponse.changedFovHash) {
     throw new Error("FOV range did not change the rendered demo.");
+  }
+  if (controlResponse.preSlimHash === controlResponse.slimmedHash) {
+    throw new Error("Face slimming range did not change the rendered demo.");
+  }
+  if (controlResponse.slimOutput !== "Off") {
+    throw new Error(`Face slimming reset is wrong: ${controlResponse.slimOutput}`);
   }
   const colorNear = (actual, expected) => expected.every(
     (value, index) => Math.abs(actual[index] - value) <= 20,
@@ -413,6 +478,12 @@ try {
   }
   if (faceFixturePath && !faceDetection) {
     throw new Error("The official MediaPipe portrait produced no face zone.");
+  }
+  if (faceFixturePath && faceSlimResponse.before === faceSlimResponse.after) {
+    throw new Error("Landmark-guided face slimming did not change the portrait.");
+  }
+  if (faceFixturePath && !faceSlimResponse.detail.includes("Landmark slim")) {
+    throw new Error(`Portrait did not use landmark slimming: ${faceSlimResponse.detail}`);
   }
   if (!onlineStatus.deviceHidden) throw new Error("Inactive camera selector is visible.");
   if (!offlineStatus.controlled) throw new Error("Offline reload is not service-worker controlled.");
@@ -436,6 +507,7 @@ try {
     photoOrientation,
     exifOrientation,
     faceDetection,
+    faceSlimResponse,
     offlineStatus,
     cacheName: cacheEntries.keys,
     cachedAssetCount: cacheEntries.entries.length,
@@ -444,6 +516,7 @@ try {
     runtimeErrors: relevantErrors,
     screenshots: [
       "/private/tmp/defish-online-cdp.png",
+      ...(faceFixturePath ? ["/private/tmp/defish-face-slim-cdp.png"] : []),
       "/private/tmp/defish-mobile-cdp.png",
       "/private/tmp/defish-offline-cdp.png",
     ],

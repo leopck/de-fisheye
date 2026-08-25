@@ -201,6 +201,16 @@ h2 { margin: 0; font-size: 24px; letter-spacing: -0.035em; }
 .control-label-row, .split-control { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .control-label-row label, .split-control > label { font-size: 12px; font-weight: 650; }
 .control-label-row output { color: var(--accent); font-size: 12px; font-variant-numeric: tabular-nums; }
+.slim-control output { color: var(--aqua); }
+.optional-label {
+  display: inline-block;
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
 input[type="range"] {
   width: 100%;
   min-height: 44px;
@@ -247,7 +257,7 @@ input[type="range"] {
 
 .method-section { width: min(1480px, calc(100% - 40px)); margin: 18px auto 0; border: 1px solid var(--line); border-radius: var(--radius); padding: 30px; background: rgba(12, 18, 23, 0.7); }
 .method-section > div:first-child { display: flex; align-items: flex-end; justify-content: space-between; }
-.method-grid { margin-top: 27px; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.method-grid { margin-top: 27px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .method-grid article { padding: 22px; border-right: 1px solid var(--line); }
 .method-grid article:last-child { border-right: 0; }
 .method-grid span { color: var(--accent); font: 10px ui-monospace, monospace; }

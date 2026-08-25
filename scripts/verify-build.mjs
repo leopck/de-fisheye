@@ -12,6 +12,7 @@ const required = [
   "dist/icon-192.png",
   "dist/icon-512.png",
   "dist/models/blaze_face_short_range.tflite",
+  "dist/models/face_landmarker.task",
   "dist/wasm/vision_wasm_internal.js",
   "dist/wasm/vision_wasm_internal.wasm",
   "dist/wasm/vision_wasm_nosimd_internal.js",

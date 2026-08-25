@@ -1,4 +1,9 @@
-import { FaceDetector, FilesetResolver } from "@mediapipe/tasks-vision";
+import {
+  FaceDetector,
+  FaceLandmarker,
+  FilesetResolver,
+} from "@mediapipe/tasks-vision";
+import { MEDIAPIPE_FACE_OVAL_INDICES } from "./math/face-slim.js";
 
 function assetUrl(path) {
   const root = new URL(import.meta.env.BASE_URL, window.location.href);
@@ -8,6 +13,7 @@ function assetUrl(path) {
 export class LocalFaceDetector {
   constructor() {
     this.detector = null;
+    this.detectorKind = null;
     this.mode = null;
     this.loading = null;
     this.operation = Promise.resolve();
@@ -18,15 +24,35 @@ export class LocalFaceDetector {
     if (this.loading) return this.loading;
     this.loading = (async () => {
       const vision = await FilesetResolver.forVisionTasks(assetUrl("wasm/"));
-      this.detector = await FaceDetector.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: assetUrl("models/blaze_face_short_range.tflite"),
-          delegate: "CPU",
-        },
-        runningMode: "VIDEO",
-        minDetectionConfidence: 0.52,
-        minSuppressionThreshold: 0.3,
-      });
+      try {
+        this.detector = await FaceLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: assetUrl("models/face_landmarker.task"),
+            delegate: "CPU",
+          },
+          runningMode: "VIDEO",
+          numFaces: 6,
+          minFaceDetectionConfidence: 0.5,
+          minFacePresenceConfidence: 0.5,
+          minTrackingConfidence: 0.5,
+          outputFaceBlendshapes: false,
+          outputFacialTransformationMatrixes: false,
+        });
+        this.detectorKind = "landmarks";
+      } catch {
+        // Keep box-based correction and manual slimming available on older
+        // Safari/WebAssembly combinations that cannot initialize Face Landmarker.
+        this.detector = await FaceDetector.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath: assetUrl("models/blaze_face_short_range.tflite"),
+            delegate: "CPU",
+          },
+          runningMode: "VIDEO",
+          minDetectionConfidence: 0.52,
+          minSuppressionThreshold: 0.3,
+        });
+        this.detectorKind = "boxes";
+      }
       this.mode = "VIDEO";
       return this.detector;
     })();
@@ -44,7 +70,7 @@ export class LocalFaceDetector {
     this.mode = mode;
   }
 
-  normalizeResult(result, width, height) {
+  normalizeBoxResult(result, width, height) {
     return (result.detections ?? []).map((detection, index) => {
       const box = detection.boundingBox;
       return {
@@ -60,6 +86,55 @@ export class LocalFaceDetector {
         })),
       };
     });
+  }
+
+  normalizeLandmarkResult(result) {
+    return (result.faceLandmarks ?? []).flatMap((landmarks, index) => {
+      const contour = MEDIAPIPE_FACE_OVAL_INDICES
+        .map((landmarkIndex) => landmarks[landmarkIndex])
+        .filter((point) => Number.isFinite(point?.x) && Number.isFinite(point?.y));
+      if (contour.length < 12) return [];
+
+      const xs = contour.map((point) => point.x);
+      const ys = contour.map((point) => point.y);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
+      const width = Math.max(1e-4, maxX - minX);
+      const height = Math.max(1e-4, maxY - minY);
+      const paddingX = width * 0.08;
+      const paddingY = height * 0.08;
+      const keypointIndices = [33, 263, 1, 13, 234, 454];
+
+      return [{
+        detectorId: index,
+        x: minX - paddingX,
+        y: minY - paddingY,
+        width: width + paddingX * 2,
+        height: height + paddingY * 2,
+        confidence: 1,
+        keypoints: keypointIndices.map((landmarkIndex) => ({
+          x: landmarks[landmarkIndex].x,
+          y: landmarks[landmarkIndex].y,
+        })),
+        landmarks: landmarks.map((point) => ({
+          x: point.x,
+          y: point.y,
+          z: point.z,
+        })),
+      }];
+    });
+  }
+
+  normalizeResult(result, width, height) {
+    return this.detectorKind === "landmarks"
+      ? this.normalizeLandmarkResult(result)
+      : this.normalizeBoxResult(result, width, height);
+  }
+
+  get hasLandmarks() {
+    return this.detectorKind === "landmarks";
   }
 
   async detectVideo(video, timestampMs = performance.now()) {
@@ -87,6 +162,7 @@ export class LocalFaceDetector {
   close() {
     this.detector?.close();
     this.detector = null;
+    this.detectorKind = null;
     this.mode = null;
     this.operation = Promise.resolve();
   }

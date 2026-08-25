@@ -15,6 +15,7 @@ const DEFAULT_PROFILE = Object.freeze({
   opticalCenterY: 0.5,
   lens: { k1: 0, k2: 0, k3: 0, p1: 0, p2: 0 },
   strength: 100,
+  faceSlim: 0,
   fitMode: "contain",
   mirror: true,
   autoDetect: true,
@@ -26,11 +27,13 @@ const elements = Object.fromEntries(
     "camera-video", "output-canvas", "guide-canvas", "camera-stage", "camera-button",
     "capture-button", "photo-input", "demo-button", "compare-button", "device-row",
     "camera-select", "camera-settings", "source-chip", "face-chip", "fps-chip",
-    "stage-hint", "strength-range", "strength-output", "fov-range", "fov-output",
+    "stage-hint", "strength-range", "strength-output", "slim-range", "slim-output",
+    "fov-range", "fov-output",
     "fit-select", "mirror-toggle", "auto-toggle", "guides-toggle", "mark-face-button",
     "clear-faces-button", "reset-button", "center-x-input", "center-y-input", "k1-input",
     "k2-input", "k3-input", "p1-input", "p2-input", "calibration-status",
-    "calibration-summary", "detector-status", "detector-led", "mesh-status", "mesh-detail",
+    "calibration-summary", "detector-status", "detector-detail", "detector-led",
+    "mesh-status", "mesh-detail",
     "mesh-led", "offline-badge", "toast",
   ].map((id) => [id, document.getElementById(id)]),
 );
@@ -95,6 +98,8 @@ function currentCalibration() {
 function syncControls() {
   elements["strength-range"].value = profile.strength;
   elements["strength-output"].value = `${profile.strength}%`;
+  elements["slim-range"].value = profile.faceSlim;
+  elements["slim-output"].value = profile.faceSlim === 0 ? "Off" : `${profile.faceSlim}%`;
   elements["fov-range"].value = profile.diagonalFovDeg;
   elements["fov-output"].value = `${profile.diagonalFovDeg}°`;
   elements["fit-select"].value = profile.fitMode;
@@ -137,6 +142,11 @@ function normalizedToPixels(face) {
     y: face.y * state.frame.height,
     width: face.width * state.frame.width,
     height: face.height * state.frame.height,
+    landmarks: face.landmarks?.map((point) => ({
+      x: point.x * state.frame.width,
+      y: point.y * state.frame.height,
+      z: point.z,
+    })),
   };
 }
 
@@ -195,6 +205,7 @@ function rebuildMesh() {
           : undefined,
       options: {
         faceStrength: profile.strength / 100,
+        faceSlimStrength: profile.faceSlim / 100,
         fitMode: profile.fitMode,
       },
     });
@@ -207,10 +218,15 @@ function rebuildMesh() {
     elements["face-chip"].textContent = `${faces.length} face zone${faces.length === 1 ? "" : "s"}`;
     elements["mesh-led"].className = "status-led";
     elements["mesh-status"].textContent = "Mesh validated";
-    elements["mesh-detail"].textContent =
-      state.mesh.diagnostics.safetyScale < 0.999
+    const slimMethod = profile.faceSlim > 0
+      ? state.mesh.diagnostics.landmarkGuidedFaceCount > 0
+        ? "Landmark slim · "
+        : "Zone slim · "
+      : "";
+    elements["mesh-detail"].textContent = slimMethod +
+      (state.mesh.diagnostics.safetyScale < 0.999
         ? `Safety-limited to ${Math.round(state.mesh.diagnostics.safetyScale * 100)}%`
-        : `Min cell area ${Math.round(state.mesh.diagnostics.minimumAreaRatio * 100)}%`;
+        : `Min cell area ${Math.round(state.mesh.diagnostics.minimumAreaRatio * 100)}%`);
     elements["calibration-status"].textContent = "Profile is bijective across the frame.";
     elements["calibration-status"].classList.remove("invalid");
     const lensValues = Object.values(profile.lens).some((value) => Math.abs(value) > 1e-8);
@@ -459,6 +475,19 @@ function bindControls() {
     saveProfile();
   });
 
+  const updateSlim = (event) => {
+    profile.faceSlim = Number(event.target.value);
+    elements["slim-output"].value = profile.faceSlim === 0
+      ? "Off"
+      : `${profile.faceSlim}%`;
+    scheduleMesh({ resetTemporal: true });
+  };
+  elements["slim-range"].addEventListener("input", updateSlim);
+  elements["slim-range"].addEventListener("change", (event) => {
+    updateSlim(event);
+    saveProfile();
+  });
+
   const updateFov = (event) => {
     profile.diagonalFovDeg = Number(event.target.value);
     elements["fov-output"].value = `${profile.diagonalFovDeg}°`;
@@ -583,12 +612,16 @@ async function loadDetector() {
     await detector.load();
     state.detectorReady = true;
     elements["detector-led"].className = "status-led";
+    elements["detector-detail"].textContent = detector.hasLandmarks
+      ? "478 points · local after load"
+      : "Compatibility zones · local after load";
     if (!state.staticDetectionBusy) {
       elements["detector-status"].textContent = "Face model ready";
     }
   } catch (error) {
     elements["detector-led"].className = "status-led error";
     elements["detector-status"].textContent = "Use manual face zones";
+    elements["detector-detail"].textContent = "Automatic model unavailable";
     showToast(`Automatic detector unavailable: ${error.message}`);
   }
 }

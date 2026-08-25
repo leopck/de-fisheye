@@ -1,4 +1,4 @@
-const CACHE_NAME = "defish-offline-v3";
+const CACHE_NAME = "defish-offline-v4";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -9,6 +9,7 @@ const APP_SHELL = [
   "./icon-192.png",
   "./icon-512.png",
   "./models/blaze_face_short_range.tflite",
+  "./models/face_landmarker.task",
   "./wasm/vision_wasm_internal.js",
   "./wasm/vision_wasm_internal.wasm",
   "./wasm/vision_wasm_module_internal.js",

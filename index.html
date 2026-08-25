@@ -104,14 +104,14 @@
         <div class="panel-heading controls-heading">
           <div>
             <p class="eyebrow">Correction profile</p>
-            <h2 id="controls-heading">Shape, not beauty.</h2>
+            <h2 id="controls-heading">Correction + optional reshape.</h2>
           </div>
           <button class="text-button" id="reset-button" type="button">Reset</button>
         </div>
 
         <p class="control-intro">
-          This changes projection geometry around faces. It does not retouch skin,
-          generate features, or send frames anywhere.
+          Projection correction restores wide-angle geometry. Face slimming is a
+          separate, optional reshape that starts off and never sends frames anywhere.
         </p>
 
         <div class="control-group emphasized-control">
@@ -121,6 +121,28 @@
           </div>
           <input id="strength-range" type="range" min="0" max="125" value="100" step="1" />
           <div class="range-scale"><span>Off</span><span>Research target</span><span>Strong</span></div>
+        </div>
+
+        <div class="control-group slim-control">
+          <div class="control-label-row">
+            <label for="slim-range">Face slimming <span class="optional-label">optional</span></label>
+            <output id="slim-output" for="slim-range">Off</output>
+          </div>
+          <input
+            id="slim-range"
+            type="range"
+            min="0"
+            max="100"
+            value="0"
+            step="1"
+            aria-describedby="slim-help"
+            data-testid="slim-range"
+          />
+          <div class="range-scale"><span>Off</span><span>Subtle</span><span>Maximum</span></div>
+          <p class="control-help" id="slim-help">
+            Landmark-guided cheek and jaw warp. This deliberately changes face shape;
+            it is not part of distortion restoration.
+          </p>
         </div>
 
         <div class="control-group">
@@ -150,7 +172,7 @@
             <span class="toggle" aria-hidden="true"></span>
           </label>
           <label class="toggle-row">
-            <span><strong>Automatic face zones</strong><small>Local BlazeFace detector</small></span>
+            <span><strong>Automatic face landmarks</strong><small>Local MediaPipe face mesh</small></span>
             <input id="auto-toggle" type="checkbox" checked />
             <span class="toggle" aria-hidden="true"></span>
           </label>
@@ -187,7 +209,7 @@
         </details>
 
         <div class="system-status" aria-label="System status">
-          <div><span class="status-led loading" id="detector-led"></span><span><strong id="detector-status">Loading face model</strong><small>Runs locally after load</small></span></div>
+          <div><span class="status-led loading" id="detector-led"></span><span><strong id="detector-status">Loading face model</strong><small id="detector-detail">Preparing 478-point landmarks</small></span></div>
           <div><span class="status-led" id="mesh-led"></span><span><strong id="mesh-status">Mesh validated</strong><small id="mesh-detail">No folded cells</small></span></div>
         </div>
       </aside>
@@ -196,7 +218,7 @@
     <section class="method-section" aria-labelledby="method-heading">
       <div>
         <p class="eyebrow">What it fixes</p>
-        <h2 id="method-heading">Two distortions, one local resampling pass.</h2>
+        <h2 id="method-heading">Correction and reshaping, one local resampling pass.</h2>
       </div>
       <div class="method-grid">
         <article>
@@ -211,6 +233,11 @@
         </article>
         <article>
           <span>03</span>
+          <h3>Optional face slimming</h3>
+          <p>Tracked jaw landmarks drive compact, pose-aware inward translations that fade to zero locally.</p>
+        </article>
+        <article>
+          <span>04</span>
           <h3>Stable background</h3>
           <p>A smooth, bend-regularized mesh returns to rectilinear geometry outside face zones.</p>
         </article>
@@ -218,6 +245,8 @@
       <p class="method-note">
         A single photo cannot recover a ground-truth 3D face or details the camera never captured.
         DeFish corrects known projection geometry; it does not claim identity reconstruction.
+        Face slimming is an intentional appearance edit, remains off by default, and should
+        be kept subtle for realistic results.
       </p>
     </section>
 

@@ -13,6 +13,7 @@ test("service worker precaches the local detector, every WASM fallback, and app 
     "./icon-192.png",
     "./icon-512.png",
     "./models/blaze_face_short_range.tflite",
+    "./models/face_landmarker.task",
     "./wasm/vision_wasm_internal.js",
     "./wasm/vision_wasm_internal.wasm",
     "./wasm/vision_wasm_module_internal.js",
@@ -23,6 +24,7 @@ test("service worker precaches the local detector, every WASM fallback, and app 
   for (const path of paths) assert.ok(worker.includes(path), `missing ${path}`);
   await Promise.all([
     access(resolve(root, "public/models/blaze_face_short_range.tflite")),
+    access(resolve(root, "public/models/face_landmarker.task")),
     access(resolve(root, "public/wasm/vision_wasm_internal.wasm")),
     access(resolve(root, "public/wasm/vision_wasm_nosimd_internal.wasm")),
   ]);

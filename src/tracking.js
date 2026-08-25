@@ -17,6 +17,23 @@ function centerDistance(first, second) {
   );
 }
 
+function smoothPoints(previous, next, blend) {
+  if (!Array.isArray(next)) return undefined;
+  if (!Array.isArray(previous) || previous.length !== next.length || blend >= 1) {
+    return next.map((point) => ({ ...point }));
+  }
+  return next.map((point, index) => {
+    const prior = previous[index];
+    const output = { ...point };
+    for (const key of ["x", "y", "z"]) {
+      if (Number.isFinite(point[key]) && Number.isFinite(prior?.[key])) {
+        output[key] = prior[key] + (point[key] - prior[key]) * blend;
+      }
+    }
+    return output;
+  });
+}
+
 export class FaceTracker {
   constructor({ timeConstantMs = 105, holdMs = 520 } = {}) {
     this.timeConstantMs = timeConstantMs;
@@ -68,7 +85,8 @@ export class FaceTracker {
       for (const key of ["x", "y", "width", "height", "confidence"]) {
         track[key] += (detection[key] - track[key]) * blend;
       }
-      track.keypoints = detection.keypoints;
+      track.keypoints = smoothPoints(track.keypoints, detection.keypoints, blend);
+      track.landmarks = smoothPoints(track.landmarks, detection.landmarks, blend);
       track.lastSeen = timestampMs;
     }
 

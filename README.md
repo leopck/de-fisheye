@@ -5,19 +5,23 @@
 DeFish is a browser-only, installable camera that reduces wide-angle face
 stretching near the edges of iPhone, Android, and webcam frames. Camera frames,
 face detection, mesh solving, rendering, and captures stay on the device. After
-the first successful load reaches **Offline ready**, the app shell, BlazeFace
-model, and every MediaPipe WASM fallback are available without a network.
+the first successful load reaches **Offline ready**, the app shell, Face
+Landmarker and BlazeFace fallback models, and every MediaPipe WASM fallback are
+available without a network.
 
 ## What is implemented
 
 - Front-camera selection with `facingMode: user`, native-resolution preference,
   camera switching, live WebGL correction, and corrected PNG capture.
-- Local MediaPipe BlazeFace detection with temporal tracking and a manual
-  drag-to-mark fallback for missed faces.
+- Local MediaPipe Face Landmarker detection with 478-point temporal tracking,
+  a BlazeFace compatibility fallback, and manual drag-to-mark zones.
 - Optional OpenCV-compatible Brown–Conrady radial/tangential lens correction.
 - A face-aware, fold-guarded mesh that uses a stereographic target around each
   face and returns smoothly to rectilinear geometry in the background.
-- Per-device FOV, strength, frame-fit, mirror, optical-center, and lens settings.
+- Optional, off-by-default face slimming using compact pose-aware cheek/jaw
+  warps in the same resampling pass. It is explicitly separate from correction.
+- Per-device FOV, correction, slimming, frame-fit, mirror, optical-center, and
+  lens settings.
 - A cache-first service worker and installable PWA manifest with iOS/Android
   icons. There are no CDN or runtime API dependencies.
 - A built-in projection validation scene and before/after control.
@@ -63,8 +67,9 @@ npm run build
 ```
 
 The test suite validates projection equations, lens-model inversion and
-bijectivity, face congruence, fold prevention, randomized group layouts,
-temporal tracking, camera constraints, and offline asset completeness. See
+bijectivity, face congruence, landmark slimming direction/support/pose safety,
+fold prevention, randomized group layouts, temporal tracking, camera
+constraints, and offline asset completeness. See
 [docs/research-and-validation.md](docs/research-and-validation.md) for the
 methodology, measured result, browser smoke test, and implementation limits.
 
@@ -72,8 +77,9 @@ methodology, measured result, browser smoke test, and implementation limits.
 
 There is no backend, analytics, telemetry, identity recognition, or upload path.
 The only external links are documentation links that open when the user chooses
-them. The face detector locates boxes and six coarse keypoints; it does not
-identify people.
+them. The face model locates geometry but does not identify people. Face
+slimming intentionally changes appearance, remains off by default, and should
+not be described as recovering a person's original face.
 
 Third-party licenses and the bundled model checksum are recorded in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

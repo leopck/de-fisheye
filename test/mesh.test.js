@@ -43,6 +43,22 @@ function sphericalRing(centerPixel, angularRadius = 0.04, count = 96) {
   });
 }
 
+function landmarkFace() {
+  const landmarks = Array.from({ length: 478 }, () => ({ x: 640, y: 360, z: 0 }));
+  const leftIndices = [234, 93, 132, 58, 172, 136, 150, 149, 176, 148];
+  const rightIndices = [454, 323, 361, 288, 397, 365, 379, 378, 400, 377];
+  const xs = [440, 432, 438, 450, 465, 480, 505, 530, 565, 600];
+  const ys = [300, 335, 370, 405, 445, 480, 510, 532, 548, 558];
+  leftIndices.forEach((index, position) => {
+    landmarks[index] = { x: xs[position], y: ys[position], z: 0 };
+  });
+  rightIndices.forEach((index, position) => {
+    landmarks[index] = { x: frame.width - xs[position], y: ys[position], z: 0 };
+  });
+  landmarks[1] = { x: 640, y: 345, z: 0 };
+  return { x: 410, y: 110, width: 460, height: 500, confidence: 1, landmarks };
+}
+
 test("zero lens coefficients and no faces produce an identity mesh", () => {
   const mesh = buildCorrectionMesh({ frame, calibration, faces: [] });
   mesh.vertices.forEach((point, index) => {
@@ -50,6 +66,38 @@ test("zero lens coefficients and no faces produce an identity mesh", () => {
     assert.ok(Math.abs(point.y - mesh.textureCoordinates[index].y) < 1e-10);
   });
   assert.equal(mesh.diagnostics.safetyScale, 1);
+});
+
+test("face slimming is independently off and narrows landmark-guided jaw points", () => {
+  const face = landmarkFace();
+  const off = buildCorrectionMesh({
+    frame,
+    calibration,
+    faces: [face],
+    options: { faceStrength: 0, faceSlimStrength: 0 },
+  });
+  off.vertices.forEach((point, index) => {
+    assert.ok(Math.abs(point.x - off.textureCoordinates[index].x) < 1e-10);
+    assert.ok(Math.abs(point.y - off.textureCoordinates[index].y) < 1e-10);
+  });
+
+  const slim = buildCorrectionMesh({
+    frame,
+    calibration,
+    faces: [face],
+    options: { faceStrength: 0, faceSlimStrength: 1 },
+  });
+  const leftSource = face.landmarks[136];
+  const rightSource = face.landmarks[365];
+  const leftTarget = warpPoint(slim, leftSource);
+  const rightTarget = warpPoint(slim, rightSource);
+  const centerTarget = warpPoint(slim, { x: 640, y: 360 });
+  assert.ok(leftTarget.x > leftSource.x + 4, `${leftSource.x} -> ${leftTarget.x}`);
+  assert.ok(rightTarget.x < rightSource.x - 4, `${rightSource.x} -> ${rightTarget.x}`);
+  assert.ok(Math.abs(centerTarget.x - 640) < 0.5);
+  assert.equal(slim.diagnostics.landmarkGuidedFaceCount, 1);
+  assert.equal(slim.diagnostics.slimmingHandleCount, 20);
+  assert.ok(slim.diagnostics.minimumAreaRatio >= 0.12);
 });
 
 test("an edge face receives materially more correction than a centered face", () => {
@@ -112,7 +160,10 @@ test("randomized groups remain finite and fold-free through the supported FOV ra
       frame,
       calibration: { ...calibration, diagonalFovDeg: 70 + random() * 50 },
       faces,
-      options: { faceStrength: random() * 1.25 },
+      options: {
+        faceStrength: random() * 1.25,
+        faceSlimStrength: random(),
+      },
     });
     assert.ok(mesh.vertices.every((point) => Number.isFinite(point.x) && Number.isFinite(point.y)));
     assert.ok(mesh.diagnostics.minimumAreaRatio >= 0.119999);

@@ -6,10 +6,12 @@ import {
   smoothstep,
 } from "./projection.js";
 import { createLensMap, validateCalibration } from "./lens.js";
+import { createFaceSlimModel, faceSlimDisplacement } from "./face-slim.js";
 
 const DEFAULT_OPTIONS = Object.freeze({
   rows: 25,
   faceStrength: 1,
+  faceSlimStrength: 0,
   faceAnchor: 24,
   identityAnchor: 7,
   residualAnchor: 0.15,
@@ -70,6 +72,7 @@ function createFaceModel(face, frame, calibration, lensMap) {
   const similarity = fitSimilarity(stereographicPoints, perspectivePoints);
   return {
     face,
+    slimModel: createFaceSlimModel(face),
     target(rectifiedPoint) {
       return applySimilarity(
         similarity,
@@ -334,7 +337,22 @@ export function buildCorrectionMesh({
       const weight =
         (1 - smoothstep(0.78, 1.24, metric)) * model.face.confidence;
       if (weight <= 0) continue;
-      const target = model.target(basePoint);
+      const correctionTarget = model.target(basePoint);
+      const slimming = faceSlimDisplacement(
+        sourcePoint,
+        model.slimModel,
+        options.faceSlimStrength,
+      );
+      const target = {
+        x:
+          basePoint.x +
+          (correctionTarget.x - basePoint.x) * options.faceStrength +
+          slimming.x,
+        y:
+          basePoint.y +
+          (correctionTarget.y - basePoint.y) * options.faceStrength +
+          slimming.y,
+      };
       targetX += target.x * weight;
       targetY += target.y * weight;
       faceWeightTotal += weight;
@@ -353,10 +371,8 @@ export function buildCorrectionMesh({
         y: targetY / faceWeightTotal,
       };
       const faceAnchor = options.faceAnchor * faceMask;
-      const displacementX =
-        ((target.x - basePoint.x) / frame.width) * options.faceStrength;
-      const displacementY =
-        ((target.y - basePoint.y) / frame.height) * options.faceStrength;
+      const displacementX = (target.x - basePoint.x) / frame.width;
+      const displacementY = (target.y - basePoint.y) / frame.height;
       weight += faceAnchor;
       rightX[index] += faceAnchor * displacementX;
       rightY[index] += faceAnchor * displacementY;
@@ -414,6 +430,14 @@ export function buildCorrectionMesh({
     displacement: { x: solvedX.values, y: solvedY.values },
     diagnostics: {
       faceCount: normalizedFaces.length,
+      faceSlimStrength: options.faceSlimStrength,
+      landmarkGuidedFaceCount: faceModels.filter(
+        (model) => model.slimModel?.landmarkGuided,
+      ).length,
+      slimmingHandleCount: faceModels.reduce(
+        (sum, model) => sum + (model.slimModel?.handles.length ?? 0),
+        0,
+      ),
       safetyScale: safe.safetyScale,
       minimumAreaRatio: safe.minimumAreaRatio,
       solverIterations: Math.max(solvedX.iterations, solvedY.iterations),

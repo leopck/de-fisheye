@@ -103,6 +103,7 @@ try {
         return value;
       };
       const strength = document.querySelector('#strength-range');
+      const slim = document.querySelector('#slim-range');
       const fov = document.querySelector('#fov-range');
       const initialHash = hash();
       strength.value = '0';
@@ -112,6 +113,16 @@ try {
       const zeroStrengthHash = hash();
       strength.value = '100';
       strength.dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+      const preSlimHash = hash();
+      slim.value = '75';
+      slim.dispatchEvent(new Event('input', { bubbles: true }));
+      slim.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+      const slimmedHash = hash();
+      slim.value = '0';
+      slim.dispatchEvent(new Event('input', { bubbles: true }));
+      slim.dispatchEvent(new Event('change', { bubbles: true }));
       fov.value = '72';
       fov.dispatchEvent(new Event('input', { bubbles: true }));
       fov.dispatchEvent(new Event('change', { bubbles: true }));
@@ -119,7 +130,7 @@ try {
       const changedFovHash = hash();
       document.querySelector('#reset-button').click();
       await settle();
-      return { initialHash, zeroStrengthHash, changedFovHash };
+      return { initialHash, zeroStrengthHash, preSlimHash, slimmedHash, changedFovHash };
     })().then(done, error => done({ error: error.message }));
   `);
   if (controls.error) throw new Error(controls.error);
@@ -199,6 +210,9 @@ try {
   }
   if (controls.zeroStrengthHash === controls.changedFovHash) {
     throw new Error("Safari FOV range did not change the rendered frame.");
+  }
+  if (controls.preSlimHash === controls.slimmedHash) {
+    throw new Error("Safari face slimming range did not change the rendered frame.");
   }
   const colorNear = (actual, expected) => expected.every(
     (value, index) => Math.abs(actual[index] - value) <= 20,
