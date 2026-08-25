@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c1217" />
+    <meta
+      name="description"
+      content="Private, offline, face-aware wide-angle correction for phone cameras."
+    />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
+    <title>DeFish — natural wide-angle faces</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="#top" aria-label="DeFish home">
+        <span class="brand-mark" aria-hidden="true">
+          <span></span>
+        </span>
+        <span>
+          <strong>DeFish</strong>
+          <small>natural wide-angle faces</small>
+        </span>
+      </a>
+      <div class="header-badges" aria-label="App status">
+        <span class="status-badge privacy-badge">
+          <span class="status-dot"></span>
+          On-device only
+        </span>
+        <span class="status-badge" id="offline-badge">
+          <span class="status-dot"></span>
+          Preparing offline
+        </span>
+      </div>
+    </header>
+
+    <main id="top" class="app-layout">
+      <section class="camera-panel" aria-labelledby="camera-heading">
+        <div class="panel-heading camera-heading-row">
+          <div>
+            <p class="eyebrow">Live correction</p>
+            <h1 id="camera-heading">Look like yourself, edge to edge.</h1>
+          </div>
+          <button
+            class="compare-button"
+            id="compare-button"
+            type="button"
+            aria-pressed="false"
+            data-testid="compare-button"
+          >
+            <span class="compare-icon" aria-hidden="true"></span>
+            Show original
+          </button>
+        </div>
+
+        <div class="camera-stage" id="camera-stage">
+          <video id="camera-video" muted playsinline aria-hidden="true"></video>
+          <canvas id="output-canvas" data-testid="output-canvas"></canvas>
+          <canvas id="guide-canvas" aria-label="Face correction guides"></canvas>
+          <div class="stage-chips" aria-live="polite">
+            <span class="stage-chip source-chip" id="source-chip">Validation demo</span>
+            <span class="stage-chip" id="face-chip">3 face zones</span>
+            <span class="stage-chip" id="fps-chip">— fps</span>
+          </div>
+          <div class="stage-hint" id="stage-hint" hidden>
+            Drag a box around a face on the original frame
+          </div>
+        </div>
+
+        <div class="camera-actions" aria-label="Camera actions">
+          <button
+            class="button button-primary"
+            id="camera-button"
+            type="button"
+            data-testid="camera-button"
+          >
+            <span class="button-icon camera-icon" aria-hidden="true"></span>
+            Start front camera
+          </button>
+          <button class="button button-capture" id="capture-button" type="button">
+            <span class="capture-ring" aria-hidden="true"></span>
+            Save corrected photo
+          </button>
+          <label class="button button-secondary" for="photo-input">
+            <span class="button-icon upload-icon" aria-hidden="true"></span>
+            Open photo
+          </label>
+          <input id="photo-input" type="file" accept="image/*" hidden />
+          <button class="button button-ghost" id="demo-button" type="button">
+            Validation demo
+          </button>
+        </div>
+
+        <div class="device-row" id="device-row" hidden>
+          <label for="camera-select">Camera</label>
+          <select id="camera-select"></select>
+          <span id="camera-settings">Waiting for camera settings</span>
+        </div>
+      </section>
+
+      <aside class="controls-panel" aria-labelledby="controls-heading">
+        <div class="panel-heading controls-heading">
+          <div>
+            <p class="eyebrow">Correction profile</p>
+            <h2 id="controls-heading">Shape, not beauty.</h2>
+          </div>
+          <button class="text-button" id="reset-button" type="button">Reset</button>
+        </div>
+
+        <p class="control-intro">
+          This changes projection geometry around faces. It does not retouch skin,
+          generate features, or send frames anywhere.
+        </p>
+
+        <div class="control-group emphasized-control">
+          <div class="control-label-row">
+            <label for="strength-range">Face correction</label>
+            <output id="strength-output" for="strength-range">100%</output>
+          </div>
+          <input id="strength-range" type="range" min="0" max="125" value="100" step="1" />
+          <div class="range-scale"><span>Off</span><span>Research target</span><span>Strong</span></div>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label-row">
+            <label for="fov-range">Camera diagonal FOV</label>
+            <output id="fov-output" for="fov-range">96°</output>
+          </div>
+          <input id="fov-range" type="range" min="60" max="125" value="96" step="1" />
+          <p class="control-help">
+            Browsers do not expose focal length. Match this once to your camera and the
+            profile stays on this device.
+          </p>
+        </div>
+
+        <div class="control-group split-control">
+          <label for="fit-select">Lens frame</label>
+          <select id="fit-select">
+            <option value="contain">Preserve all pixels</option>
+            <option value="cover">Fill frame</option>
+          </select>
+        </div>
+
+        <div class="toggle-list">
+          <label class="toggle-row">
+            <span><strong>Mirror selfie</strong><small>Preview and saved photo match</small></span>
+            <input id="mirror-toggle" type="checkbox" checked />
+            <span class="toggle" aria-hidden="true"></span>
+          </label>
+          <label class="toggle-row">
+            <span><strong>Automatic face zones</strong><small>Local BlazeFace detector</small></span>
+            <input id="auto-toggle" type="checkbox" checked />
+            <span class="toggle" aria-hidden="true"></span>
+          </label>
+          <label class="toggle-row">
+            <span><strong>Show correction guides</strong><small>Not included in saved photos</small></span>
+            <input id="guides-toggle" type="checkbox" checked />
+            <span class="toggle" aria-hidden="true"></span>
+          </label>
+        </div>
+
+        <div class="manual-controls">
+          <button class="button button-secondary" id="mark-face-button" type="button" aria-pressed="false">
+            Mark a missed face
+          </button>
+          <button class="text-button" id="clear-faces-button" type="button">Clear manual zones</button>
+        </div>
+
+        <details class="advanced-panel">
+          <summary>Calibrated lens correction <span id="calibration-summary">Neutral profile</span></summary>
+          <p>
+            Optional OpenCV Brown–Conrady coefficients. Leave these at zero when the
+            phone ISP has already corrected the lens.
+          </p>
+          <div class="advanced-grid">
+            <label>Center X <input id="center-x-input" type="number" min="0.35" max="0.65" step="0.001" value="0.5" /></label>
+            <label>Center Y <input id="center-y-input" type="number" min="0.35" max="0.65" step="0.001" value="0.5" /></label>
+            <label>k1 <input id="k1-input" type="number" min="-1" max="1" step="0.001" value="0" /></label>
+            <label>k2 <input id="k2-input" type="number" min="-1" max="1" step="0.001" value="0" /></label>
+            <label>k3 <input id="k3-input" type="number" min="-1" max="1" step="0.001" value="0" /></label>
+            <label>p1 <input id="p1-input" type="number" min="-0.2" max="0.2" step="0.0001" value="0" /></label>
+            <label>p2 <input id="p2-input" type="number" min="-0.2" max="0.2" step="0.0001" value="0" /></label>
+          </div>
+          <div class="calibration-status" id="calibration-status">Profile is bijective across the frame.</div>
+        </details>
+
+        <div class="system-status" aria-label="System status">
+          <div><span class="status-led loading" id="detector-led"></span><span><strong id="detector-status">Loading face model</strong><small>Runs locally after load</small></span></div>
+          <div><span class="status-led" id="mesh-led"></span><span><strong id="mesh-status">Mesh validated</strong><small id="mesh-detail">No folded cells</small></span></div>
+        </div>
+      </aside>
+    </main>
+
+    <section class="method-section" aria-labelledby="method-heading">
+      <div>
+        <p class="eyebrow">What it fixes</p>
+        <h2 id="method-heading">Two distortions, one local resampling pass.</h2>
+      </div>
+      <div class="method-grid">
+        <article>
+          <span>01</span>
+          <h3>Lens geometry</h3>
+          <p>Optional calibrated radial and tangential correction follows the OpenCV camera model.</p>
+        </article>
+        <article>
+          <span>02</span>
+          <h3>Edge-face projection</h3>
+          <p>Detected face regions move toward a shape-preserving stereographic projection.</p>
+        </article>
+        <article>
+          <span>03</span>
+          <h3>Stable background</h3>
+          <p>A smooth, bend-regularized mesh returns to rectilinear geometry outside face zones.</p>
+        </article>
+      </div>
+      <p class="method-note">
+        A single photo cannot recover a ground-truth 3D face or details the camera never captured.
+        DeFish corrects known projection geometry; it does not claim identity reconstruction.
+      </p>
+    </section>
+
+    <footer>
+      <span>Private by construction · no analytics · no uploads</span>
+      <a href="https://people.csail.mit.edu/yichangshih/wide_angle_portrait/" target="_blank" rel="noreferrer">Research basis</a>
+    </footer>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
