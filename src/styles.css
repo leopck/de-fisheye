@@ -201,7 +201,13 @@ h2 { margin: 0; font-size: 24px; letter-spacing: -0.035em; }
 .control-label-row, .split-control { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .control-label-row label, .split-control > label { font-size: 12px; font-weight: 650; }
 .control-label-row output { color: var(--accent); font-size: 12px; font-variant-numeric: tabular-nums; }
-input[type="range"] { width: 100%; margin: 14px 0 5px; accent-color: var(--accent); }
+input[type="range"] {
+  width: 100%;
+  min-height: 44px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  touch-action: pan-y;
+}
 .range-scale { display: flex; justify-content: space-between; color: #65747a; font-size: 9px; }
 .control-help { margin: 8px 0 0; color: #78888e; font-size: 10px; line-height: 1.45; }
 

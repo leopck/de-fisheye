@@ -10,6 +10,7 @@ export class LocalFaceDetector {
     this.detector = null;
     this.mode = null;
     this.loading = null;
+    this.operation = Promise.resolve();
   }
 
   async load() {
@@ -62,20 +63,31 @@ export class LocalFaceDetector {
   }
 
   async detectVideo(video, timestampMs = performance.now()) {
-    await this.ensureMode("VIDEO");
-    const result = this.detector.detectForVideo(video, timestampMs);
-    return this.normalizeResult(result, video.videoWidth, video.videoHeight);
+    return this.enqueue(async () => {
+      await this.ensureMode("VIDEO");
+      const result = this.detector.detectForVideo(video, timestampMs);
+      return this.normalizeResult(result, video.videoWidth, video.videoHeight);
+    });
   }
 
   async detectImage(image, width, height) {
-    await this.ensureMode("IMAGE");
-    const result = this.detector.detect(image);
-    return this.normalizeResult(result, width, height);
+    return this.enqueue(async () => {
+      await this.ensureMode("IMAGE");
+      const result = this.detector.detect(image);
+      return this.normalizeResult(result, width, height);
+    });
+  }
+
+  enqueue(operation) {
+    const result = this.operation.then(operation, operation);
+    this.operation = result.catch(() => {});
+    return result;
   }
 
   close() {
     this.detector?.close();
     this.detector = null;
     this.mode = null;
+    this.operation = Promise.resolve();
   }
 }

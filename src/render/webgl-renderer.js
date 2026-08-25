@@ -70,6 +70,8 @@ export class MeshRenderer {
     this.texture = gl.createTexture();
     this.vertexArray = gl.createVertexArray();
     this.indexCount = 0;
+    this.uploadedSource = null;
+    this.maximumTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
 
     gl.bindVertexArray(this.vertexArray);
     gl.useProgram(this.program);
@@ -117,21 +119,24 @@ export class MeshRenderer {
     this.indexCount = mesh.indices.length;
   }
 
-  render(source) {
+  render(source, { dynamic = false } = {}) {
     if (!source || !this.indexCount) return;
     const { gl } = this;
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      source,
-    );
+    if (dynamic || source !== this.uploadedSource) {
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        source,
+      );
+      this.uploadedSource = source;
+    }
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vertexArray);
     gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);

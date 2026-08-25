@@ -8,6 +8,8 @@
     "dev": "npm run prepare-assets && vite --host 127.0.0.1",
     "build": "npm run prepare-assets && vite build && node scripts/verify-build.mjs",
     "preview": "vite preview --host 127.0.0.1",
+    "smoke:browser": "node scripts/browser-smoke.mjs",
+    "smoke:safari": "node scripts/safari-smoke.mjs",
     "test": "npm run prepare-assets && node --test",
     "check": "npm test && npm run build"
   },

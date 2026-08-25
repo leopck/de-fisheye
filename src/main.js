@@ -4,6 +4,7 @@ import { createProjectionDemo } from "./demo.js";
 import { LocalFaceDetector } from "./face-detector.js";
 import { validateCalibration } from "./math/lens.js";
 import { buildCorrectionMesh, warpPoint } from "./math/mesh.js";
+import { decodePhotoFile, detectPhotoFaces } from "./photo-pipeline.js";
 import { MeshRenderer } from "./render/webgl-renderer.js";
 import { FaceTracker, intersectionOverUnion } from "./tracking.js";
 
@@ -55,7 +56,9 @@ const state = {
   marking: false,
   showOriginalBeforeMarking: null,
   selection: null,
-  photoBitmap: null,
+  sourceVersion: 0,
+  staticDetectionBusy: false,
+  staticScanId: 0,
   meshScheduled: false,
   resetTemporalOnNextMesh: true,
   toastTimer: null,
@@ -119,6 +122,12 @@ function showToast(message) {
   elements.toast.textContent = message;
   elements.toast.classList.add("visible");
   state.toastTimer = setTimeout(() => elements.toast.classList.remove("visible"), 2600);
+}
+
+function hideToast() {
+  clearTimeout(state.toastTimer);
+  elements.toast.classList.remove("visible");
+  elements.toast.textContent = "";
 }
 
 function normalizedToPixels(face) {
@@ -217,7 +226,7 @@ function rebuildMesh() {
 function renderCurrentSource() {
   if (!state.source || !state.mesh) return;
   if (state.sourceKind === "camera" && elements["camera-video"].readyState < 2) return;
-  renderer.render(state.source);
+  renderer.render(state.source, { dynamic: state.sourceKind === "camera" });
 }
 
 function displayPoint(point) {
@@ -272,10 +281,9 @@ function drawGuides() {
 }
 
 function setSource(source, kind, width, height, manualFaces = []) {
-  state.photoBitmap?.close?.();
-  state.photoBitmap = kind === "photo" ? source : null;
   state.source = source;
   state.sourceKind = kind;
+  state.sourceVersion += 1;
   state.frame = { width, height };
   state.manualFaces = manualFaces;
   state.detectedFaces = [];
@@ -332,32 +340,59 @@ async function startCamera(deviceId) {
 }
 
 async function detectStaticImage(source) {
-  if (!state.detectorReady || !profile.autoDetect) return;
+  if (!profile.autoDetect || source !== state.source || state.sourceKind !== "photo") return;
+  const sourceVersion = state.sourceVersion;
+  const frame = { ...state.frame };
+  const scanId = ++state.staticScanId;
+  state.staticDetectionBusy = true;
   elements["detector-status"].textContent = "Scanning local photo";
+  let finalStatus = "Face model ready";
   try {
-    const detections = await detector.detectImage(
+    const detections = await detectPhotoFaces({
+      detector,
       source,
-      state.frame.width,
-      state.frame.height,
-    );
+      frame,
+      enabled: profile.autoDetect,
+    });
+    if (sourceVersion !== state.sourceVersion || source !== state.source) return;
+    state.detectorReady = true;
     state.detectedFaces = tracker.update(detections, performance.now());
+    if (state.detectedFaces.length === 0) {
+      finalStatus = "No face found · mark one";
+      showToast("No face was found. Tap “Mark a missed face” and draw around it.");
+    }
     scheduleMesh({ resetTemporal: true });
   } catch (error) {
-    showToast(`Face scan unavailable: ${error.message}`);
+    if (sourceVersion !== state.sourceVersion || source !== state.source) return;
+    finalStatus = "Photo scan failed · mark one";
+    showToast(`Face scan unavailable: ${error.message}. You can mark the face manually.`);
   } finally {
-    elements["detector-status"].textContent = "Face model ready";
+    if (scanId === state.staticScanId) {
+      state.staticDetectionBusy = false;
+      elements["detector-status"].textContent = finalStatus;
+    }
   }
 }
 
 async function openPhoto(file) {
   try {
-    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    hideToast();
+    elements["detector-status"].textContent = "Opening local photo";
+    const photo = await decodePhotoFile(file, {
+      maxDimension: Math.min(4096, renderer.maximumTextureSize),
+    });
     camera.stop();
     elements["device-row"].hidden = true;
     elements["camera-button"].innerHTML = '<span class="button-icon camera-icon" aria-hidden="true"></span>Start front camera';
-    setSource(bitmap, "photo", bitmap.width, bitmap.height);
-    await detectStaticImage(bitmap);
+    setSource(photo.source, "photo", photo.width, photo.height);
+    if (photo.resized) {
+      showToast(`Large photo fitted to ${photo.width}×${photo.height} for this device.`);
+    }
+    await detectStaticImage(photo.source);
   } catch (error) {
+    elements["detector-status"].textContent = state.detectorReady
+      ? "Face model ready"
+      : "Loading face model";
     showToast(`Photo could not be opened: ${error.message}`);
   }
 }
@@ -413,17 +448,26 @@ function updateProfileFromAdvanced() {
 }
 
 function bindControls() {
-  elements["strength-range"].addEventListener("input", (event) => {
+  const updateStrength = (event) => {
     profile.strength = Number(event.target.value);
     elements["strength-output"].value = `${profile.strength}%`;
-    saveProfile();
     scheduleMesh({ resetTemporal: true });
+  };
+  elements["strength-range"].addEventListener("input", updateStrength);
+  elements["strength-range"].addEventListener("change", (event) => {
+    updateStrength(event);
+    saveProfile();
   });
-  elements["fov-range"].addEventListener("input", (event) => {
+
+  const updateFov = (event) => {
     profile.diagonalFovDeg = Number(event.target.value);
     elements["fov-output"].value = `${profile.diagonalFovDeg}°`;
-    saveProfile();
     scheduleMesh({ resetTemporal: true });
+  };
+  elements["fov-range"].addEventListener("input", updateFov);
+  elements["fov-range"].addEventListener("change", (event) => {
+    updateFov(event);
+    saveProfile();
   });
   elements["fit-select"].addEventListener("change", (event) => {
     profile.fitMode = event.target.value;
@@ -539,7 +583,9 @@ async function loadDetector() {
     await detector.load();
     state.detectorReady = true;
     elements["detector-led"].className = "status-led";
-    elements["detector-status"].textContent = "Face model ready";
+    if (!state.staticDetectionBusy) {
+      elements["detector-status"].textContent = "Face model ready";
+    }
   } catch (error) {
     elements["detector-led"].className = "status-led error";
     elements["detector-status"].textContent = "Use manual face zones";

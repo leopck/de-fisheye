@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 const chromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const appUrl = process.argv[2] ?? "http://127.0.0.1:4173/";
+const faceFixturePath = process.argv[3];
 const debuggingPort = 9333;
 const profile = await mkdtemp(join(tmpdir(), "defish-browser-smoke-"));
 const chrome = spawn(
@@ -132,6 +133,7 @@ try {
     client.send("Network.enable"),
     client.send("Log.enable"),
     client.send("Accessibility.enable"),
+    client.send("DOM.enable"),
   ]);
 
   const evaluate = async (expression) => {
@@ -178,6 +180,142 @@ try {
     label: document.querySelector('#compare-button').textContent.trim()
   })`);
   await evaluate(`document.querySelector('#compare-button').click()`);
+
+  const controlResponse = await evaluate(`(async () => {
+    const settle = () => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve))
+    );
+    const canvasHash = () => {
+      const canvas = document.querySelector('#output-canvas');
+      const gl = canvas.getContext('webgl2');
+      const pixels = new Uint8Array(canvas.width * canvas.height * 4);
+      gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      let hash = 2166136261;
+      for (let index = 0; index < pixels.length; index += 97) {
+        hash = Math.imul(hash ^ pixels[index], 16777619) >>> 0;
+      }
+      return hash;
+    };
+    const strength = document.querySelector('#strength-range');
+    const fov = document.querySelector('#fov-range');
+    const initialHash = canvasHash();
+    strength.value = '0';
+    strength.dispatchEvent(new Event('input', { bubbles: true }));
+    strength.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    const zeroStrengthHash = canvasHash();
+    strength.value = '100';
+    strength.dispatchEvent(new Event('input', { bubbles: true }));
+    strength.dispatchEvent(new Event('change', { bubbles: true }));
+    fov.value = '72';
+    fov.dispatchEvent(new Event('input', { bubbles: true }));
+    fov.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    const changedFovHash = canvasHash();
+    document.querySelector('#reset-button').click();
+    await settle();
+    return {
+      initialHash,
+      zeroStrengthHash,
+      changedFovHash,
+      strengthOutput: document.querySelector('#strength-output').value,
+      fovOutput: document.querySelector('#fov-output').value,
+    };
+  })()`);
+
+  await evaluate(`(async () => {
+    const source = document.createElement('canvas');
+    source.width = 320;
+    source.height = 240;
+    const context = source.getContext('2d');
+    context.fillStyle = '#f00000';
+    context.fillRect(0, 0, 160, 120);
+    context.fillStyle = '#00e000';
+    context.fillRect(160, 0, 160, 120);
+    context.fillStyle = '#0000f0';
+    context.fillRect(0, 120, 160, 120);
+    context.fillStyle = '#e0e000';
+    context.fillRect(160, 120, 160, 120);
+    const blob = await new Promise(resolve => source.toBlob(resolve, 'image/png'));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([blob], 'orientation-grid.png', { type: 'image/png' }));
+    const input = document.querySelector('#photo-input');
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+
+  await poll(async () => {
+    const status = await evaluate(`({
+      source: document.querySelector('#source-chip').textContent,
+      canvas: [document.querySelector('#output-canvas').width, document.querySelector('#output-canvas').height],
+      mesh: document.querySelector('#mesh-status').textContent
+    })`);
+    return status.source === 'Local photo' &&
+      status.canvas[0] === 320 && status.canvas[1] === 240 &&
+      status.mesh === 'Mesh validated' && status;
+  });
+  const photoOrientation = await evaluate(`(() => {
+    const canvas = document.querySelector('#output-canvas');
+    const gl = canvas.getContext('webgl2');
+    const sample = (x, yFromTop) => {
+      const pixel = new Uint8Array(4);
+      gl.readPixels(x, canvas.height - 1 - yFromTop, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return Array.from(pixel);
+    };
+    return {
+      size: [canvas.width, canvas.height],
+      topLeft: sample(80, 60),
+      topRight: sample(240, 60),
+      bottomLeft: sample(80, 180),
+      bottomRight: sample(240, 180),
+    };
+  })()`);
+
+  await evaluate(`(() => {
+    const base64 = '/9j/4AAQSkZJRgABAgEASABIAAD/4QBiRXhpZgAATU0AKgAAAAgABQESAAMAAAABAAYAAAEaAAUAAAABAAAASgEbAAUAAAABAAAAUgEoAAMAAAABAAMAAAITAAMAAAABAAEAAAAAAAAAAAAcAAAAAQAAABwAAAAB/9sAhAABAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAARCAAQAAgDAREAAhEBAxEB/8QASwABAQAAAAAAAAAAAAAAAAAAAAsQAQAAAAAAAAAAAAAAAAAAAAABAQAAAAAAAAAAAAAAAAAAAAARAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJ/4AP/Z';
+    const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([bytes], 'webkit-exif-rotation-6.jpg', { type: 'image/jpeg' }));
+    const input = document.querySelector('#photo-input');
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const exifOrientation = await poll(async () => {
+    const status = await evaluate(`({
+      source: document.querySelector('#source-chip').textContent,
+      canvas: [document.querySelector('#output-canvas').width, document.querySelector('#output-canvas').height],
+      mesh: document.querySelector('#mesh-status').textContent
+    })`);
+    return status.source === 'Local photo' &&
+      status.canvas[0] === 16 && status.canvas[1] === 8 &&
+      status.mesh === 'Mesh validated' && status;
+  });
+
+  let faceDetection = null;
+  if (faceFixturePath) {
+    const documentNode = await client.send("DOM.getDocument");
+    const inputNode = await client.send("DOM.querySelector", {
+      nodeId: documentNode.root.nodeId,
+      selector: "#photo-input",
+    });
+    await client.send("DOM.setFileInputFiles", {
+      nodeId: inputNode.nodeId,
+      files: [faceFixturePath],
+    });
+    await evaluate(`document.querySelector('#photo-input').dispatchEvent(new Event('change', { bubbles: true }))`);
+    faceDetection = await poll(async () => {
+      const status = await evaluate(`({
+        source: document.querySelector('#source-chip').textContent,
+        faces: document.querySelector('#face-chip').textContent,
+        detector: document.querySelector('#detector-status').textContent,
+        mesh: document.querySelector('#mesh-status').textContent
+      })`);
+      return status.source === 'Local photo' &&
+        Number.parseInt(status.faces, 10) > 0 &&
+        status.detector !== 'Scanning local photo' &&
+        status.mesh === 'Mesh validated' && status;
+    }, { timeoutMs: 30000, intervalMs: 150 });
+  }
 
   const cacheEntries = await evaluate(`(async () => {
     const keys = await caches.keys();
@@ -255,6 +393,27 @@ try {
     (path) => !cacheEntries.entries.some((entry) => entry.endsWith(path)),
   );
   if (compareState.pressed !== "true") throw new Error("Before/after control did not toggle.");
+  if (controlResponse.initialHash === controlResponse.zeroStrengthHash) {
+    throw new Error("Face correction range did not change the rendered demo.");
+  }
+  if (controlResponse.zeroStrengthHash === controlResponse.changedFovHash) {
+    throw new Error("FOV range did not change the rendered demo.");
+  }
+  const colorNear = (actual, expected) => expected.every(
+    (value, index) => Math.abs(actual[index] - value) <= 20,
+  );
+  if (!colorNear(photoOrientation.topLeft, [240, 0, 0, 255]) ||
+      !colorNear(photoOrientation.topRight, [0, 224, 0, 255]) ||
+      !colorNear(photoOrientation.bottomLeft, [0, 0, 240, 255]) ||
+      !colorNear(photoOrientation.bottomRight, [224, 224, 0, 255])) {
+    throw new Error(`Uploaded photo orientation is wrong: ${JSON.stringify(photoOrientation)}`);
+  }
+  if (exifOrientation.canvas[0] !== 16 || exifOrientation.canvas[1] !== 8) {
+    throw new Error(`EXIF orientation was not applied: ${JSON.stringify(exifOrientation)}`);
+  }
+  if (faceFixturePath && !faceDetection) {
+    throw new Error("The official MediaPipe portrait produced no face zone.");
+  }
   if (!onlineStatus.deviceHidden) throw new Error("Inactive camera selector is visible.");
   if (!offlineStatus.controlled) throw new Error("Offline reload is not service-worker controlled.");
   if (offlineStatus.detector !== "Face model ready") throw new Error("Detector did not load offline.");
@@ -273,6 +432,10 @@ try {
   const report = {
     onlineStatus,
     compareState,
+    controlResponse,
+    photoOrientation,
+    exifOrientation,
+    faceDetection,
     offlineStatus,
     cacheName: cacheEntries.keys,
     cachedAssetCount: cacheEntries.entries.length,

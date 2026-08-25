@@ -78,9 +78,9 @@ This is a practical real-time browser adaptation, not a bit-exact reproduction:
 These differences are exposed here because the peer-reviewed user-study numbers
 belong to the papers, not automatically to this implementation.
 
-## Automated validation — 2026-08-24
+## Automated validation — 2026-08-25
 
-`npm run check` passes 15 tests and a production build verification:
+`npm run check` passes 20 tests and a production build verification:
 
 - The optical center and the paper's normalization boundary are invariant to
   floating-point tolerance.
@@ -111,6 +111,11 @@ build through the Chrome DevTools Protocol:
   tree.
 - 390×844 mobile viewport has exactly 390 px document width with the camera and
   controls visible.
+- Both correction ranges produce distinct WebGL frames, an asymmetric upload
+  preserves all four visual quadrants, and WebKit's orientation-6 JPEG fixture
+  is decoded from its raw 8×16 storage as a correctly oriented 16×8 frame.
+- MediaPipe's official portrait fixture produces one automatic face zone and a
+  validated correction mesh through the same file-input path used on phones.
 - The service worker controls the page and contains 15 current app/model/WASM
   entries. With Chrome networking disabled and normal browser cache bypassed, a
   reload still reaches **Face model ready**, **Mesh validated**, and the rendered
@@ -120,6 +125,27 @@ The automated browser run intentionally does not grant access to the user's
 physical camera. Camera selection and constraints are unit-tested; a real-device
 camera check still requires the user to tap **Start front camera** and grant the
 browser's permission on that iPhone or Android device.
+
+## Mobile Safari compatibility
+
+Uploaded files are decoded through an `HTMLImageElement` before being copied to
+an ordinary canvas. This avoids WebKit's open
+[`createImageBitmap(Blob)` EXIF-orientation bug](https://bugs.webkit.org/show_bug.cgi?id=237895).
+It also avoids passing an `ImageBitmap` into the WebGL texture upload, because
+the [WebGL specification](https://registry.khronos.org/webgl/specs/latest/1.0/#PIXEL_STORAGE_PARAMETERS)
+requires `UNPACK_FLIP_Y_WEBGL` to be ignored for that source type.
+
+Static photos now wait for the local face model even when an image is selected
+before the slower iPhone WASM initialization completes. Static textures are
+uploaded once rather than on every range event, and profile persistence occurs
+when a drag finishes rather than synchronously for every intermediate value.
+Photos larger than the device-safe 4096 px / 12 MP working bound are scaled with
+their aspect ratio intact.
+
+`npm run smoke:safari` runs the same orientation and range assertions through
+Apple Safari WebDriver when **Allow remote automation** is enabled in Safari's
+Developer settings. That local security setting is intentionally not changed by
+the project or its tests.
 
 ## Limits and honest expectations
 
